@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Auto SFX Panel</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+
+    <header class="topbar">
+      <span class="logo-dot"></span>
+      <h1>SFX PANEL</h1>
+      <span class="version">v1.1</span>
+    </header>
+
+    <!-- Abas -->
+    <nav class="tabs">
+      <button class="tab active" data-tab="search">Buscar</button>
+      <button class="tab" data-tab="auto">Auto</button>
+    </nav>
+
+    <!-- ================= ABA BUSCAR ================= -->
+    <div id="tab-search" class="tab-content active">
+
+      <section class="card">
+        <div class="row">
+          <input type="text" id="searchInput" placeholder="Pesquisar SFX pelo nome...">
+          <button id="btnReindex" class="btn btn-ghost" title="Reindexar biblioteca">&#8635;</button>
+        </div>
+        <div id="chips" class="chips"></div>
+        <div id="indexStatus" class="hint"></div>
+      </section>
+
+      <section class="card results-card">
+        <div id="results" class="results">
+          <div class="hint">Indexando biblioteca...</div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- ================= ABA AUTO ================= -->
+    <div id="tab-auto" class="tab-content">
+
+      <section class="card">
+        <label class="section-label">Biblioteca de SFX</label>
+        <div class="row">
+          <input type="text" id="libPath" placeholder="Selecione a pasta raiz da biblioteca" readonly>
+          <button id="btnPickFolder" class="btn btn-ghost" title="Escolher pasta">...</button>
+        </div>
+        <div id="libStatus" class="hint"></div>
+      </section>
+
+      <section class="card">
+        <label class="section-label">Mapeamento de eventos</label>
+        <div class="map-row">
+          <span class="map-event">Corte seco</span>
+          <select id="mapCut" class="map-select"></select>
+        </div>
+        <div class="map-row">
+          <span class="map-event">Marker "whoosh"</span>
+          <select id="mapWhoosh" class="map-select"></select>
+        </div>
+        <div class="map-row">
+          <span class="map-event">Marker "riser"</span>
+          <select id="mapRiser" class="map-select"></select>
+        </div>
+        <div class="hint">
+          Zoom in e entrada de cena nao sao detectaveis pela API do Premiere.
+          Use markers nomeados "whoosh" ou "riser" na sequencia.
+        </div>
+      </section>
+
+      <section class="card">
+        <label class="section-label">Parametros</label>
+        <div class="grid-3">
+          <div class="field">
+            <label for="videoTrack">Trilha de video</label>
+            <select id="videoTrack"></select>
+          </div>
+          <div class="field">
+            <label for="offsetFrames">Offset (frames)</label>
+            <input type="number" id="offsetFrames" value="-2" step="1">
+          </div>
+          <div class="field">
+            <label for="gainDb">Ganho (dB)</label>
+            <input type="number" id="gainDb" value="-6" step="1" max="6">
+          </div>
+        </div>
+      </section>
+
+      <section class="actions">
+        <button id="btnPreview" class="btn btn-secondary">Ouvir amostra</button>
+        <button id="btnUndo" class="btn btn-secondary" disabled>Desfazer ultima execucao</button>
+        <button id="btnRun" class="btn btn-primary">Executar</button>
+      </section>
+
+      <section class="card log-card">
+        <label class="section-label">Relatorio</label>
+        <div id="log" class="log">Pronto.</div>
+      </section>
+
+    </div>
+
+  </div>
+
+  <audio id="previewPlayer"></audio>
+
+  <script src="js/CSInterface.js"></script>
+  <script src="js/classifier.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

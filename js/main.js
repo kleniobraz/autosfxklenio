@@ -65,7 +65,9 @@
             mapWhoosh: $('mapWhoosh').value,
             mapRiser: $('mapRiser').value,
             offsetFrames: $('offsetFrames').value,
-            gainDb: $('gainDb').value
+            gainDb: $('gainDb').value,
+            minGapFrames: $('minGapFrames').value,
+            onlyInOut: $('onlyInOut').checked
         };
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch (e) {}
     }
@@ -207,9 +209,12 @@
                 whoosh: $('mapWhoosh').value,
                 riser: $('mapRiser').value
             },
+            categories: state.categories.map(function (c) { return c.name; }),
             offsetFrames: parseInt($('offsetFrames').value, 10) || 0,
             gainDb: parseFloat($('gainDb').value) || 0,
-            videoTrackIndex: parseInt($('videoTrack').value, 10) || 0
+            videoTrackIndex: parseInt($('videoTrack').value, 10) || 0,
+            minGapFrames: parseInt($('minGapFrames').value, 10) || 0,
+            onlyInOut: $('onlyInOut').checked
         };
 
         var script = 'ASFX_execute(' + q(JSON.stringify(params)) + ')';
@@ -229,6 +234,23 @@
             $('btnUndo').disabled = state.lastRun.length === 0;
 
             log(res.insertedCount + ' SFX inseridos na trilha ' + res.audioTrack + '.', 'ok');
+            if (res.skippedByGap) {
+                log(res.skippedByGap + ' cortes pulados pelo intervalo minimo.');
+            }
+            if (res.skippedOutside) {
+                log(res.skippedOutside + ' eventos fora do In/Out ignorados.');
+            }
+
+            // Detalhe por insercao: timecode, categoria e arquivo
+            var DETAIL_CAP = 60;
+            state.lastRun.slice(0, DETAIL_CAP).forEach(function (it) {
+                var src = it.source === 'marker' ? 'marker' : 'corte';
+                log((it.timecode || it.start.toFixed(2) + 's') + '  [' + it.category + '/' + src + ']  ' + it.file);
+            });
+            if (state.lastRun.length > DETAIL_CAP) {
+                log('... e mais ' + (state.lastRun.length - DETAIL_CAP) + ' insercoes.');
+            }
+
             (res.warnings || []).forEach(function (w) { log('Aviso: ' + w, 'warn'); });
             saveSettings();
         });
@@ -509,6 +531,8 @@
         if (saved) {
             if (saved.offsetFrames !== undefined) { $('offsetFrames').value = saved.offsetFrames; }
             if (saved.gainDb !== undefined) { $('gainDb').value = saved.gainDb; }
+            if (saved.minGapFrames !== undefined) { $('minGapFrames').value = saved.minGapFrames; }
+            if (saved.onlyInOut !== undefined) { $('onlyInOut').checked = !!saved.onlyInOut; }
             if (saved.libPath) {
                 state.libPath = saved.libPath;
                 $('libPath').value = saved.libPath;
@@ -535,7 +559,7 @@
         // Indexa a biblioteca pra aba Buscar (usa cache se existir)
         buildIndex(false);
 
-        ['mapCut', 'mapWhoosh', 'mapRiser', 'offsetFrames', 'gainDb'].forEach(function (id) {
+        ['mapCut', 'mapWhoosh', 'mapRiser', 'offsetFrames', 'gainDb', 'minGapFrames', 'onlyInOut'].forEach(function (id) {
             $(id).addEventListener('change', saveSettings);
         });
 

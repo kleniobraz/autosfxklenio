@@ -11,7 +11,7 @@
     <header class="topbar">
       <span class="logo-dot"></span>
       <h1>SFX PANEL</h1>
-      <span class="version">v1.1</span>
+      <span class="version">v1.2</span>
     </header>
 
     <!-- Abas -->
@@ -68,7 +68,9 @@
         </div>
         <div class="hint">
           Zoom in e entrada de cena nao sao detectaveis pela API do Premiere.
-          Use markers nomeados "whoosh" ou "riser" na sequencia.
+          Use markers na sequencia: alem de "whoosh" e "riser", qualquer marker
+          com o nome exato de uma categoria da biblioteca (ex: "impact",
+          "glitch") insere um SFX daquela categoria.
         </div>
       </section>
 
@@ -85,8 +87,18 @@
           </div>
           <div class="field">
             <label for="gainDb">Ganho (dB)</label>
-            <input type="number" id="gainDb" value="-6" step="1" max="6">
+            <input type="number" id="gainDb" value="-6" step="1" min="-60" max="6">
           </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="minGapFrames">Intervalo min. entre SFX (frames)</label>
+            <input type="number" id="minGapFrames" value="0" step="1" min="0" title="Pula cortes muito proximos do ultimo SFX inserido. 0 = desligado. Markers sempre passam.">
+          </div>
+          <label class="check-row" title="Insere apenas nos eventos dentro do intervalo In/Out marcado na sequencia">
+            <input type="checkbox" id="onlyInOut">
+            Somente entre In e Out
+          </label>
         </div>
       </section>
 

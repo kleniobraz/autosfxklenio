@@ -111,8 +111,25 @@ input:focus, select:focus { border-color: var(--accent); }
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  align-items: end;
+}
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { color: var(--text-dim); font-size: 10px; }
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  padding-bottom: 6px;
+}
+.check-row input[type="checkbox"] { accent-color: var(--accent); }
 
 /* Botoes */
 .actions {

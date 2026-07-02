@@ -13,9 +13,10 @@
  * LIMITACOES CONHECIDAS DA API (documentadas, com workaround aplicado):
  * 1. O Premiere NAO expoe deteccao de "zoom in" ou "entrada de cena". A API so
  *    enxerga edit points (inicio/fim de clipes) e markers da sequencia.
- *    WORKAROUND: cortes secos usam a categoria padrao; pra whoosh/riser voce
- *    coloca um marker na sequencia com o nome da categoria (ex: "whoosh").
- *    O painel le os markers e insere o SFX da categoria correspondente.
+ *    WORKAROUND: cortes secos usam a categoria padrao; pra qualquer outro
+ *    evento voce coloca um marker na sequencia com o nome de uma categoria
+ *    da biblioteca (ex: "whoosh", "impact", "glitch") ou um dos aliases
+ *    mapeados no painel. O painel le os markers e insere o SFX correspondente.
  * 2. Criar trilha de audio nao existe na API oficial. Existe no QE DOM
  *    (API interna nao documentada, estavel ha anos).
  *    WORKAROUND: usamos QE com try/catch; se falhar, usamos a ultima trilha
@@ -103,6 +104,35 @@ function ASFX_frameDurationSeconds(seq) {
     return Number(seq.timebase) / ASFX_TICKS_PER_SECOND;
 }
 
+function ASFX_pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+}
+
+function ASFX_formatTimecode(seconds, seq) {
+    var frameDur = ASFX_frameDurationSeconds(seq);
+    var fps = Math.round(1 / frameDur);
+    if (fps < 1) { fps = 1; }
+    var totalFrames = Math.round(seconds / frameDur);
+    var ff = totalFrames % fps;
+    var totalSecs = Math.floor(totalFrames / fps);
+    var ss = totalSecs % 60;
+    var mm = Math.floor(totalSecs / 60) % 60;
+    var hh = Math.floor(totalSecs / 3600);
+    return ASFX_pad2(hh) + ':' + ASFX_pad2(mm) + ':' + ASFX_pad2(ss) + ':' + ASFX_pad2(ff);
+}
+
+// Fisher-Yates: embaralha uma copia do array (base do sorteio sem repeticao)
+function ASFX_shuffle(arr) {
+    var copy = arr.slice(0);
+    for (var i = copy.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+    }
+    return copy;
+}
+
 // ---------------------------------------------------------------------------
 // Biblioteca de SFX
 // ---------------------------------------------------------------------------
@@ -164,10 +194,11 @@ function ASFX_listTracks() {
 /**
  * Coleta os eventos onde SFX serao inseridos.
  * - Cortes: inicio de cada clipe a partir do segundo clipe da trilha de video.
- * - Markers: markers da sequencia cujo nome bate com uma categoria mapeada.
+ * - Markers: markers da sequencia cujo nome bate com um alias mapeado
+ *   (whoosh/riser) OU diretamente com o nome de uma categoria da biblioteca.
  * Retorna array de { time: segundos, category: string, source: 'cut'|'marker' }
  */
-function ASFX_collectEvents(seq, videoTrackIndex, defaultCategory, markerMap) {
+function ASFX_collectEvents(seq, videoTrackIndex, defaultCategory, markerMap, categories) {
     var events = [];
     var track = seq.videoTracks[videoTrackIndex];
     if (!track) { return events; }
@@ -181,25 +212,32 @@ function ASFX_collectEvents(seq, videoTrackIndex, defaultCategory, markerMap) {
         });
     }
 
-    // 2) Markers da sequencia com nome de categoria (ex: "whoosh", "riser")
-    if (markerMap) {
-        var marker = seq.markers.numMarkers > 0 ? seq.markers.getFirstMarker() : null;
-        while (marker) {
-            var mName = String(marker.name).toLowerCase();
-            // replace simples de espacos nas pontas
-            mName = mName.replace(/^\s+|\s+$/g, '');
-            if (markerMap[mName]) {
-                events.push({
-                    time: marker.start.seconds,
-                    category: markerMap[mName],
-                    source: 'marker'
-                });
-            }
-            try {
-                marker = seq.markers.getNextMarker(marker);
-            } catch (e) {
-                marker = null;
-            }
+    // Lookup de categorias da biblioteca (minusculo -> nome real da pasta)
+    var categoryLookup = {};
+    if (categories) {
+        for (var g = 0; g < categories.length; g++) {
+            categoryLookup[String(categories[g]).toLowerCase()] = categories[g];
+        }
+    }
+
+    // 2) Markers da sequencia: alias mapeado ou nome exato de categoria
+    var marker = seq.markers.numMarkers > 0 ? seq.markers.getFirstMarker() : null;
+    while (marker) {
+        var mName = String(marker.name).toLowerCase();
+        // replace simples de espacos nas pontas
+        mName = mName.replace(/^\s+|\s+$/g, '');
+        var mapped = (markerMap && markerMap[mName]) || categoryLookup[mName] || null;
+        if (mapped) {
+            events.push({
+                time: marker.start.seconds,
+                category: mapped,
+                source: 'marker'
+            });
+        }
+        try {
+            marker = seq.markers.getNextMarker(marker);
+        } catch (e) {
+            marker = null;
         }
     }
 
@@ -332,18 +370,71 @@ function ASFX_execute(jsonParams) {
     var libPath = params.libPath;
     var defaultCategory = params.defaultCategory;
     var markerMap = params.markerMap || {};
+    var categories = params.categories || [];
     var offsetFrames = Number(params.offsetFrames) || 0;
     var gainDb = Number(params.gainDb);
     if (isNaN(gainDb)) { gainDb = 0; }
     var videoTrackIndex = Number(params.videoTrackIndex) || 0;
+    var minGapFrames = Number(params.minGapFrames) || 0;
+    if (minGapFrames < 0) { minGapFrames = 0; }
+    var onlyInOut = params.onlyInOut === true;
 
     if (!libPath || !defaultCategory) {
         return ASFX_stringify({ ok: false, error: 'Defina a biblioteca e a categoria padrao.' });
     }
 
-    var events = ASFX_collectEvents(seq, videoTrackIndex, defaultCategory, markerMap);
+    var warnings = [];
+    var frameDur = ASFX_frameDurationSeconds(seq);
+
+    var events = ASFX_collectEvents(seq, videoTrackIndex, defaultCategory, markerMap, categories);
     if (events.length === 0) {
         return ASFX_stringify({ ok: false, error: 'Nenhum corte ou marker encontrado na trilha V' + (videoTrackIndex + 1) + '.' });
+    }
+
+    // Filtro In/Out: mantem so eventos dentro do intervalo marcado na sequencia
+    var skippedOutside = 0;
+    if (onlyInOut) {
+        var inPoint = -1, outPoint = -1;
+        try {
+            inPoint = Number(seq.getInPoint());
+            outPoint = Number(seq.getOutPoint());
+        } catch (e) { /* API indisponivel nesta versao */ }
+        if (!isNaN(inPoint) && !isNaN(outPoint) && outPoint > inPoint) {
+            var inRange = [];
+            for (var f = 0; f < events.length; f++) {
+                if (events[f].time >= inPoint && events[f].time <= outPoint) {
+                    inRange.push(events[f]);
+                } else {
+                    skippedOutside++;
+                }
+            }
+            events = inRange;
+            if (events.length === 0) {
+                return ASFX_stringify({ ok: false, error: 'Nenhum corte ou marker dentro do intervalo In/Out.' });
+            }
+        } else {
+            warnings.push('In/Out nao definidos na sequencia. Executando na timeline inteira.');
+        }
+    }
+
+    // Intervalo minimo entre SFX: pula cortes muito proximos do ultimo evento
+    // mantido (evita metralhar SFX em sequencias de cortes rapidos).
+    // Markers sao intencionais e sempre passam.
+    var skippedByGap = 0;
+    if (minGapFrames > 0) {
+        var minGapSeconds = minGapFrames * frameDur;
+        var spaced = [];
+        var lastKeptTime = -1;
+        for (var s = 0; s < events.length; s++) {
+            var candidate = events[s];
+            if (candidate.source === 'marker' || lastKeptTime < 0 || (candidate.time - lastKeptTime) >= minGapSeconds) {
+                spaced.push(candidate);
+                lastKeptTime = candidate.time;
+            } else {
+                skippedByGap++;
+            }
+        }
+        events = spaced;
     }
 
     var target = ASFX_resolveTargetAudioTrack(seq);
@@ -353,15 +444,33 @@ function ASFX_execute(jsonParams) {
     var audioTrack = seq.audioTracks[target.index];
 
     var bin = ASFX_findOrCreateBin();
-    var offsetSeconds = offsetFrames * ASFX_frameDurationSeconds(seq);
+    var offsetSeconds = offsetFrames * frameDur;
 
     var inserted = [];
-    var warnings = [];
     if (target.created) { warnings.push('Trilha A' + (target.index + 1) + ' criada via QE.'); }
 
-    // Cache de arquivos por categoria + controle de ultimo usado (anti-repeticao)
+    // Cache de arquivos por categoria + "shuffle bag": sorteia sem repetir
+    // nenhum arquivo ate a categoria inteira ser usada, ai reembaralha.
     var filesCache = {};
+    var bags = {};
     var lastUsed = {};
+
+    function nextFromBag(cat) {
+        var files = filesCache[cat];
+        if (!bags[cat] || bags[cat].length === 0) {
+            bags[cat] = ASFX_shuffle(files);
+            // Evita que o primeiro da nova rodada repita o ultimo da anterior
+            var top = bags[cat].length - 1;
+            if (bags[cat].length > 1 && bags[cat][top].fsName === lastUsed[cat]) {
+                var tmp = bags[cat][top];
+                bags[cat][top] = bags[cat][0];
+                bags[cat][0] = tmp;
+            }
+        }
+        var pick = bags[cat].pop();
+        lastUsed[cat] = pick.fsName;
+        return pick;
+    }
 
     for (var i = 0; i < events.length; i++) {
         var ev = events[i];
@@ -370,18 +479,12 @@ function ASFX_execute(jsonParams) {
         if (!filesCache[cat]) {
             filesCache[cat] = ASFX_filesOfCategory(libPath, cat);
         }
-        var files = filesCache[cat];
-        if (files.length === 0) {
-            warnings.push('Categoria "' + cat + '" vazia ou inexistente. Evento em ' + ev.time.toFixed(2) + 's pulado.');
+        if (filesCache[cat].length === 0) {
+            warnings.push('Categoria "' + cat + '" vazia ou inexistente. Evento em ' + ASFX_formatTimecode(ev.time, seq) + ' pulado.');
             continue;
         }
 
-        // Sorteia evitando repetir o mesmo arquivo em sequencia (se houver 2+ arquivos)
-        var pick;
-        do {
-            pick = files[Math.floor(Math.random() * files.length)];
-        } while (files.length > 1 && pick.fsName === lastUsed[cat]);
-        lastUsed[cat] = pick.fsName;
+        var pick = nextFromBag(cat);
 
         var item = ASFX_importIfNeeded(pick.fsName, bin);
         if (!item) {
@@ -396,7 +499,7 @@ function ASFX_execute(jsonParams) {
             // overwriteClip nao desloca os outros clipes (a trilha alvo esta vazia)
             audioTrack.overwriteClip(item, insertTime);
         } catch (e) {
-            warnings.push('Falha ao inserir em ' + insertTime.toFixed(2) + 's: ' + e.toString());
+            warnings.push('Falha ao inserir em ' + ASFX_formatTimecode(insertTime, seq) + ': ' + e.toString());
             continue;
         }
 
@@ -413,13 +516,14 @@ function ASFX_execute(jsonParams) {
         if (placed && gainDb !== 0) {
             gainApplied = ASFX_setClipGain(placed, gainDb);
             if (!gainApplied) {
-                warnings.push('Ganho nao aplicado no clipe em ' + insertTime.toFixed(2) + 's (estrutura de componentes diferente nesta versao).');
+                warnings.push('Ganho nao aplicado no clipe em ' + ASFX_formatTimecode(insertTime, seq) + ' (estrutura de componentes diferente nesta versao).');
             }
         }
 
         inserted.push({
             trackIndex: target.index,
             start: insertTime,
+            timecode: ASFX_formatTimecode(insertTime, seq),
             file: String(pick.name),
             category: cat,
             source: ev.source
@@ -431,6 +535,8 @@ function ASFX_execute(jsonParams) {
         audioTrack: 'A' + (target.index + 1),
         insertedCount: inserted.length,
         inserted: inserted,
+        skippedByGap: skippedByGap,
+        skippedOutside: skippedOutside,
         warnings: warnings
     });
 }
@@ -579,23 +685,30 @@ function ASFX_undo(jsonInserted) {
         var track = seq.audioTracks[rec.trackIndex];
         if (!track) { errors.push('Trilha A' + (rec.trackIndex + 1) + ' nao existe mais.'); continue; }
 
-        var found = false;
+        // Casa pelo tempo; se o nome do arquivo foi registrado, exige que bata
+        // tambem (evita apagar um clipe do usuario colocado no mesmo ponto).
+        var candidate = null;
         for (var c = track.clips.numItems - 1; c >= 0; c--) {
             var clip = track.clips[c];
             if (Math.abs(clip.start.seconds - rec.start) < 0.002) {
-                try {
-                    // remove(ripple, alinharComVideo) - sem ripple pra nao mexer no resto
-                    clip.remove(false, false);
-                    removed++;
-                    found = true;
-                } catch (e) {
-                    errors.push('Falha ao remover clipe em ' + rec.start.toFixed(2) + 's: ' + e.toString());
+                if (rec.file && String(clip.name) === String(rec.file)) {
+                    candidate = clip;
+                    break;
                 }
-                break;
+                if (!candidate) { candidate = rec.file ? null : clip; }
             }
         }
-        if (!found && errors.length === 0) {
-            errors.push('Clipe em ' + Number(rec.start).toFixed(2) + 's nao encontrado (foi movido?).');
+
+        if (candidate) {
+            try {
+                // remove(ripple, alinharComVideo) - sem ripple pra nao mexer no resto
+                candidate.remove(false, false);
+                removed++;
+            } catch (e) {
+                errors.push('Falha ao remover clipe em ' + Number(rec.start).toFixed(2) + 's: ' + e.toString());
+            }
+        } else {
+            errors.push('Clipe "' + (rec.file || '?') + '" em ' + Number(rec.start).toFixed(2) + 's nao encontrado (foi movido?).');
         }
     }
 

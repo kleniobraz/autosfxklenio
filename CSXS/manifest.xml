@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <ExtensionManifest ExtensionBundleId="com.klenio.autosfx"
-                   ExtensionBundleVersion="1.0.0"
+                   ExtensionBundleVersion="1.2.0"
                    ExtensionBundleName="Painel SFX"
                    Version="11.0">
 
   <ExtensionList>
-    <Extension Id="com.klenio.autosfx.panel" Version="1.0.0"/>
+    <Extension Id="com.klenio.autosfx.panel" Version="1.2.0"/>
   </ExtensionList>
 
   <ExecutionEnvironment>

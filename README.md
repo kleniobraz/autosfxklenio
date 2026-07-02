@@ -55,16 +55,26 @@ Instalacao manual (se preferir):
 1. Organize sua biblioteca em subpastas por categoria: `/SFX/impact`, `/SFX/whoosh`, `/SFX/riser`...
 2. No painel, clique em `...` e selecione a pasta raiz (`/SFX`).
 3. Mapeie: corte seco -> impact, marker "whoosh" -> whoosh, marker "riser" -> riser.
+   Alem dos aliases mapeados, qualquer marker com o nome exato de uma categoria
+   da biblioteca (ex: "impact", "glitch") insere um SFX daquela categoria.
 4. Escolha a trilha de video que sera escaneada, o offset em frames (negativo = SFX comeca antes do corte) e o ganho em dB.
-5. Clique em **Executar**. O painel usa a primeira trilha de audio vazia de cima pra baixo, ou cria uma nova.
-6. **Desfazer ultima execucao** remove exatamente os clipes inseridos.
-7. **Ouvir amostra** toca um arquivo aleatorio da categoria de corte seco direto no painel.
+5. Opcional: defina o **intervalo minimo entre SFX** em frames (cortes muito
+   proximos do ultimo SFX sao pulados; markers sempre passam; 0 = desligado) e
+   marque **Somente entre In e Out** pra limitar ao intervalo marcado na sequencia.
+6. Clique em **Executar**. O painel usa a primeira trilha de audio vazia de cima pra baixo, ou cria uma nova.
+   O relatorio lista cada insercao com timecode, categoria e arquivo.
+7. **Desfazer ultima execucao** remove exatamente os clipes inseridos (confere
+   posicao e nome do arquivo antes de remover).
+8. **Ouvir amostra** toca um arquivo aleatorio da categoria de corte seco direto no painel.
+
+O sorteio usa "shuffle bag": nenhum arquivo repete ate a categoria inteira ser
+usada, ai o painel reembaralha.
 
 ## Limitacoes da API e workarounds aplicados
 
 | Limitacao | Workaround no painel |
 |---|---|
-| API nao detecta zoom in / entrada de cena | Markers na sequencia nomeados "whoosh" ou "riser" disparam a categoria mapeada |
+| API nao detecta zoom in / entrada de cena | Markers na sequencia com nome de categoria (ou alias whoosh/riser) disparam a categoria correspondente |
 | Nao existe API oficial pra criar trilha de audio | QE DOM (`qe.project.getActiveSequence().addTracks`) com fallback pra trilha vazia existente |
 | Ganho do clipe sem setter oficial | Escrita direta no componente Volume > Level (amplitude linear 10^(dB/20)), com try/catch e aviso no relatorio se falhar |
 | ExtendScript nao toca audio | Preview via `<audio>` HTML5 no proprio painel |
